@@ -43,3 +43,11 @@ bash scripts/collect.sh <run id> /path/to/results_private.pem
 
 The testers are MIT licensed, see `LICENSE`. The app in `app/` is not part of
 that licence.
+
+## Two changes made only in this test copy of the app
+
+1. **Every price is a made-up number** (2.5 to 286.0), so the real price list
+   is not in this public repository.
+2. **Screenshots are allowed** (`FLAG_SECURE` is off in `MainActivity.onCreate`):
+   the app blocks screenshots by default, and the testers see the phone's screen
+   only through screenshots. Nothing else about the app is changed.

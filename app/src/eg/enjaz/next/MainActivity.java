@@ -904,10 +904,10 @@ public class MainActivity extends Activity {
     @Override // android.app.Activity
     public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
-        this.screenCaptureAllowed = false;
+        this.screenCaptureAllowed = true; // TEST BUILD: screenshots allowed for the automated testers
         getWindow().setStatusBarColor(Color.rgb(18, 60, 67));
         getWindow().setNavigationBarColor(Color.rgb(18, 60, 67));
-        getWindow().setFlags(8192, 8192);
+        // TEST BUILD: FLAG_SECURE left off, otherwise every screenshot of the app is black
         WebView webView = new WebView(this);
         this.web = webView;
         WebSettings settings = webView.getSettings();
