@@ -7,7 +7,14 @@ import android.webkit.WebView;
 
 import org.json.JSONArray;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -39,6 +46,109 @@ public class EnjazApi {
 
     private static String q(String s) {
         return org.json.JSONObject.quote(s == null ? "" : s);
+    }
+
+
+    /** طلب HTTP للواجهة: بيرجع الرد عبر window.__httpDone(id, code, body) أو __httpFail(id, msg). */
+    @JavascriptInterface
+    public void http(final String id, final String method, final String url,
+                     final String body, final String token, final String ctype) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(url).openConnection();
+                    String m = (method == null || method.trim().length() == 0) ? "GET" : method.trim().toUpperCase();
+                    c.setRequestMethod(m);
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(30000);
+                    c.setRequestProperty("Content-Type",
+                            (ctype == null || ctype.trim().length() == 0) ? "application/json; charset=utf-8" : ctype);
+                    if (token != null && token.trim().length() > 0) {
+                        c.setRequestProperty("Authorization", "Bearer " + token.trim());
+                    }
+                    if (body != null && body.length() > 0) {
+                        c.setDoOutput(true);
+                        byte[] b = body.getBytes(StandardCharsets.UTF_8);
+                        c.setFixedLengthStreamingMode(b.length);
+                        OutputStream os = c.getOutputStream();
+                        os.write(b);
+                        os.flush();
+                        os.close();
+                    }
+                    int code = c.getResponseCode();
+                    InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                    String text = "";
+                    if (in != null) {
+                        BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+                        StringBuilder sb = new StringBuilder();
+                        String line;
+                        while ((line = r.readLine()) != null) sb.append(line);
+                        r.close();
+                        text = sb.toString();
+                    }
+                    js("window.__httpDone&&window.__httpDone(" + q(id) + "," + code + "," + q(text) + ")");
+                } catch (Throwable t) {
+                    js("window.__httpFail&&window.__httpFail(" + q(id) + "," + q(String.valueOf(t.getMessage())) + ")");
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    /** رقم النسخة المقروء من الـAPK نفسه — مش ثابت في الكود عشان ما يبقاش قديم. */
+    @JavascriptInterface
+    public String appVersionName() {
+        try {
+            return String.valueOf(activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    @JavascriptInterface
+    public int appVersionCode() {
+        try {
+            return activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionCode;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /** يفتح بوابة المجالس ويبدأ إدخال أصناف الفاتورة على القرار. payload = JSON الفاتورة. */
+    @JavascriptInterface
+    public void openPortalUpload(final String payload) {
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    android.content.Intent i = new android.content.Intent(activity, SmcPortalActivity.class);
+                    i.putExtra("items", payload == null ? "" : payload);
+                    activity.startActivityForResult(i, 401);
+                } catch (Throwable t) {
+                    // ignore
+                }
+            }
+        });
+    }
+
+    /** يفتح بوابة المجالس جوه التطبيق على رقم القرار ده. */
+    @JavascriptInterface
+    public void openPortal(final String decree) {
+        activity.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    android.content.Intent i = new android.content.Intent(activity, SmcPortalActivity.class);
+                    i.putExtra("decree", decree == null ? "" : decree);
+                    activity.startActivity(i);
+                } catch (Throwable t) {
+                    // ignore
+                }
+            }
+        });
     }
 
     @JavascriptInterface

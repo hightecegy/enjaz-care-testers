@@ -7,12 +7,17 @@ prints it on A4 landscape.
 
 ## What is in this repo
 
-- `app/` — the Android app source under test. It is the same app, built for
-  testing only:
+- `app/` — the Android app source under test: **Enjaz Care 2.0.65
+  (versionCode 160)**. It is the same app, built for testing only:
   - **debug signing only**; no release key, no keystore, no password is here;
-  - **every price in the item catalogue is replaced with a made-up value**
-    (2.5 to 286.0), so the real price list is not in this repository;
-  - no patient data, no user data, no server, no analytics.
+  - **every price in the item catalogue (432) is replaced with a made-up value**
+    (1.25 to 50.00 EGP), so the real price list is not in this repository;
+  - **screen capture is allowed in this build** (`FLAG_SECURE` not set), so the
+    testers' screenshots are not black. The real app keeps capture blocked by
+    default, with the in-app «تصوير وتسجيل الشاشة» switch in «الأمان»;
+  - no patient data and no user data. The app keeps its normal client
+    configuration for its own Firebase projects, because the server screens are
+    part of what is tested; the testers are told never to upload or publish.
 - everything else — the testers themselves, from the template above (MIT licence).
 
 ## How a run works

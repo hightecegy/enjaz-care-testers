@@ -11,7 +11,18 @@
   function st() { return db.statements || []; }
   function isArchived(x) { return x.archived === true; }
   function archivedCount() { return st().filter(isArchived).length; }
-  function typeLabel(x) { return x.type === 'ngq' ? 'غير القادرين' : 'كشف حساب'; }
+  // فاتورة نفقة الدولة: النوع الصريح، أو فاتورة قديمة اتحفظت ككشف حساب و عليها رقم قرار
+  function isStateInv(x) {
+    if (!x) return false;
+    if (x.type === 'state') return true;
+    if (x.type === 'ngq') return false;
+    return String(((x.patient || {}).decision) || '').trim() !== '';
+  }
+  window.enjazIsStateInv = isStateInv;
+  function typeLabel(x) {
+    if (isStateInv(x)) return 'فاتورة نفقة الدولة';
+    return x.type === 'ngq' ? 'غير القادرين' : 'كشف حساب';
+  }
   function dayOf(x) {
     if (x.createdAt) return String(x.createdAt).slice(0, 10);
     var log = (db.creationLog || []).find(function (e) { return e.id === x.id; });
@@ -36,7 +47,8 @@
     var q = (filter.q || '').trim();
     var list = st().filter(function (x) {
       if (view === 'archive' ? !isArchived(x) : isArchived(x)) return false;
-      if (filter.type !== 'all' && (x.type || 'normal') !== filter.type) return false;
+      if (filter.type === 'state') { if (!isStateInv(x)) return false; }
+      else if (filter.type !== 'all' && (x.type || 'normal') !== filter.type) return false;
       var d = dayOf(x);
       if (filter.from && d && d < filter.from) return false;
       if (filter.to && d && d > filter.to) return false;
@@ -143,6 +155,7 @@
       '<option value="all"' + (filter.type === 'all' ? ' selected' : '') + '>كل الأنواع</option>' +
       '<option value="normal"' + (filter.type === 'normal' ? ' selected' : '') + '>كشف حساب</option>' +
       '<option value="ngq"' + (filter.type === 'ngq' ? ' selected' : '') + '>غير القادرين</option>' +
+      '<option value="state"' + (filter.type === 'state' ? ' selected' : '') + '>فاتورة نفقة الدولة</option>' +
       '</select></div>' +
       '<div id="spBar" class="sp-bar no-print"' + (sel.size ? '' : ' hidden') + '>' +
       '<div class="sp-bar-actions">' +

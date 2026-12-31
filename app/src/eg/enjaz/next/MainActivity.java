@@ -586,6 +586,8 @@ public class MainActivity extends Activity {
     @Override // android.app.Activity
     protected void onResume() {
         super.onResume();
+        switchGateShown = false;
+        switchCheck();
         if (!lockEnabled() || this.authenticated) {
             return;
         }
@@ -603,6 +605,179 @@ public class MainActivity extends Activity {
     /* loaded from: classes.dex */
     public class Bridge {
         public Bridge() {
+        }
+
+        @JavascriptInterface
+        public void uploadInvoice(final String str, final String str2) {
+            new Thread(new Runnable() { // from class: eg.enjaz.next.MainActivity.Bridge.upload
+                @Override // java.lang.Runnable
+                public void run() {
+                    String uploadJson = InvoiceUploader.uploadJson(MainActivity.this, str, str2);
+                    final String str3 = "window.onInvoiceUpload&&window.onInvoiceUpload(" + JSONObject.quote(uploadJson) + ")";
+                    MainActivity.this.runOnUiThread(new Runnable() { // from class: eg.enjaz.next.MainActivity.Bridge.uploadUi
+                        @Override // java.lang.Runnable
+                        public void run() {
+                            try {
+                                MainActivity.this.web.evaluateJavascript(str3, null);
+                            } catch (Throwable th) {
+                            }
+                        }
+                    });
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public String ownerStatus() {
+            try {
+                return InvoiceUploader.ownerStatus(MainActivity.this);
+            } catch (Throwable t) {
+                return "{\"owner\":false}";
+            }
+        }
+
+        @JavascriptInterface
+        public void ownerSignIn(final String email, final String password) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String res = InvoiceUploader.ownerSignIn(MainActivity.this, email, password);
+                    final String js = "window.onOwnerSignIn&&window.onOwnerSignIn(" + JSONObject.quote(res) + ")";
+                    MainActivity.this.runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                MainActivity.this.web.evaluateJavascript(js, null);
+                            } catch (Throwable th) {
+                            }
+                        }
+                    });
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void ownerSignOut() {
+            try {
+                InvoiceUploader.ownerSignOut(MainActivity.this);
+            } catch (Throwable th) {
+            }
+        }
+
+        @JavascriptInterface
+        public void lookupInvoice(final String decree) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String res = InvoiceUploader.lookupJson(MainActivity.this, decree);
+                    final String js = "window.onInvoiceLookup&&window.onInvoiceLookup(" + JSONObject.quote(res) + ")";
+                    MainActivity.this.runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                MainActivity.this.web.evaluateJavascript(js, null);
+                            } catch (Throwable th) {
+                            }
+                        }
+                    });
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void checkUpdate() {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String res = UpdateCheck.checkJson(MainActivity.this);
+                    final String js = "window.onUpdateInfo&&window.onUpdateInfo(" + JSONObject.quote(res) + ")";
+                    MainActivity.this.runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                MainActivity.this.web.evaluateJavascript(js, null);
+                            } catch (Throwable th) {
+                            }
+                        }
+                    });
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void openExternal(final String url) {
+            MainActivity.this.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(String.valueOf(url)));
+                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        MainActivity.this.startActivity(it);
+                    } catch (Throwable th) {
+                        CrashLog.write(MainActivity.this, "open-external", String.valueOf(th));
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void deleteInvoice(final String id, final String decree) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String res = InvoiceUploader.deleteJson(MainActivity.this, id, decree);
+                    final String js = "window.onInvoiceDelete&&window.onInvoiceDelete(" + JSONObject.quote(res) + ")";
+                    MainActivity.this.runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                MainActivity.this.web.evaluateJavascript(js, null);
+                            } catch (Throwable th) {
+                            }
+                        }
+                    });
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void syncDecreeIndex() {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String res = InvoiceUploader.syncDecreeJson(MainActivity.this);
+                    final String js = "window.onDecreeSync&&window.onDecreeSync(" + JSONObject.quote(res) + ")";
+                    MainActivity.this.runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                MainActivity.this.web.evaluateJavascript(js, null);
+                            } catch (Throwable th) {
+                            }
+                        }
+                    });
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void listInvoices() {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final String listJson = InvoiceUploader.listJson(MainActivity.this);
+                    final String js = "window.onInvoiceList&&window.onInvoiceList(" + JSONObject.quote(listJson) + ")";
+                    MainActivity.this.runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                MainActivity.this.web.evaluateJavascript(js, null);
+                            } catch (Throwable th) {
+                            }
+                        }
+                    });
+                }
+            }).start();
         }
 
         @JavascriptInterface
@@ -901,13 +1076,43 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean switchGateShown = false;
+
+    /** مستمع قرار مفتاح الإيقاف: أي رد جديد بيتطبّق فورًا. */
+    private final Switch.Watch switchWatch = new Switch.Watch() {
+        @Override public void onVerdict(int st) {
+            if (st != Switch.OK) showSwitchGate();
+        }
+    };
+
+    private void switchCheck() {
+        try {
+            Switch.refresh(this);
+            if (Switch.state(this) != Switch.OK) showSwitchGate();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void showSwitchGate() {
+        if (switchGateShown) return;
+        switchGateShown = true;
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    startActivity(new android.content.Intent(MainActivity.this, GateActivity.class));
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
     @Override // android.app.Activity
     public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
-        this.screenCaptureAllowed = true; // TEST BUILD: screenshots allowed for the automated testers
+        this.screenCaptureAllowed = true; // TEST BUILD ONLY: capture allowed so the testers can see the screen
         getWindow().setStatusBarColor(Color.rgb(18, 60, 67));
         getWindow().setNavigationBarColor(Color.rgb(18, 60, 67));
-        // TEST BUILD: FLAG_SECURE left off, otherwise every screenshot of the app is black
+        // TEST BUILD ONLY: FLAG_SECURE not set (screenshots allowed)
         WebView webView = new WebView(this);
         this.web = webView;
         WebSettings settings = webView.getSettings();
@@ -927,6 +1132,11 @@ public class MainActivity extends Activity {
         this.web.setWebChromeClient(new AnonymousClass8());
         try {
             CrashLog.install(this);
+        } catch (Throwable ignored) {
+        }
+        try {
+            Switch.addWatcher(switchWatch);
+            Switch.firstCheckBlocking(this);
         } catch (Throwable ignored) {
         }
         this.web.addJavascriptInterface(new Bridge(), "Android");
@@ -994,6 +1204,11 @@ public class MainActivity extends Activity {
                     }
                     callback.onReceiveValue(picked);
                 }
+                return;
+            }
+            if (requestCode == 401) {
+                String res = data == null ? "" : String.valueOf(data.getStringExtra("result") == null ? "" : data.getStringExtra("result"));
+                this.web.evaluateJavascript("window.onPortalUpload&&window.onPortalUpload(" + JSONObject.quote(res) + ")", null);
                 return;
             }
             if (requestCode == 301) {

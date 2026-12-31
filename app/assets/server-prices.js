@@ -76,11 +76,7 @@
       var p = JSON.parse(payload);
       items = pricesOnlyCatalog(p.catalog || p.items || []);
     }
-    var appVc = 0, appVn = '', apkUrl = '';
-    if (f.appVc) appVc = Number(f.appVc.integerValue || f.appVc.doubleValue || 0) || 0;
-    if (f.appVn) appVn = (f.appVn.stringValue || '');
-    if (f.apkUrl) apkUrl = (f.apkUrl.stringValue || '');
-    return { v: v, updatedAt: at, items: items, appVc: appVc, appVn: appVn, apkUrl: apkUrl };
+    return { v: v, updatedAt: at, items: items };
   }
 
   async function pull() {
@@ -132,10 +128,11 @@
       var k = nkey(x.name);
       (byName[k] = byName[k] || []).push(x);
     });
-    var out = { add: [], price: [], conflict: [], twin: [], same: 0, skipped: 0 };
+    var out = { add: [], price: [], conflict: [], twin: [], kept: [], same: 0, skipped: 0 };
     (serverItems || []).forEach(function (s) {
       if (st.decisions[s.id] === 'different') { out.skipped++; return; }
       var l = byId[s.id];
+      if (l && l.manual === true) { out.kept.push({ local: l, server: s }); return; }
       if (l) {
         if (nkey(l.name) !== nkey(s.name)) { out.conflict.push({ local: l, server: s }); return; }
         if (Number(l.price) !== Number(s.price) || nkey(unitName(l)) !== nkey(s.unit)) out.price.push({ local: l, server: s });
@@ -155,6 +152,7 @@
     if (plan.price.length) parts.push(plan.price.length + ' سعر اتغير');
     if (plan.conflict.length) parts.push(plan.conflict.length + ' تعارض في الاسم');
     if (plan.twin.length) parts.push(plan.twin.length + ' اسم متكرر بكود مختلف');
+    if (plan.kept && plan.kept.length) parts.push(plan.kept.length + ' صنف انت عدّلته (هيفضل زي ما هو)');
     if (!parts.length) return 'مفيش أي فرق — نسختك مطابقة للمنشور';
     return parts.join(' · ');
   }
@@ -178,6 +176,7 @@
     var changed = 0, added = 0, recoded = 0;
 
     plan.price.forEach(function (p) {
+      if (p.local && p.local.manual === true) return;
       var i = idx[p.local.id];
       if (i == null) return;
       next[i].price = Number(p.server.price);
@@ -290,11 +289,6 @@
     var st = state();
     return '<section class="card"><h3>نشر الأسعار</h3>' +
       '<p class="hint">داخل باسم: <b dir="ltr">' + esc2(a.email || '') + '</b></p>' +
-      '<h3 style="margin-top:16px">إصدار التطبيق</h3>' +
-      '<p class="hint">اكتب رقم الإصدار ولينكه — التحديث اختياري للمستخدم.</p>' +
-      '<label>versionCode</label><input id="psAppVc" inputmode="numeric" dir="ltr" value="' + esc2(st.appVc || curVc()) + '">' +
-      '<label style="margin-top:10px">versionName</label><input id="psAppVn" dir="ltr" value="' + esc2(st.appVn || curVn()) + '">' +
-      '<label style="margin-top:10px">لينك تحميل الـAPK</label><input id="psApkUrl" dir="ltr" placeholder="https://drive.google.com/..." value="' + esc2(st.apkUrl || '') + '">' +
       '<div class="actions"><button onclick="priceSyncPublish()">مراجعة ونشر</button>' +
       '<button class="alt" onclick="priceSyncSignOut()">خروج</button></div>' +
       '<div id="psPubMsg"></div></section>';
@@ -352,8 +346,13 @@
 
   function planCard(plan, doc) {
     var total = plan.add.length + plan.price.length + plan.conflict.length + plan.twin.length;
+    var kept = (plan.kept || []).length;
     if (!total) {
-      return '<p class="notice">مفيش فرق بين نسختك وإصدار ' + esc2(doc.v) + '. لو مفيش تعارضات، سجّل إنك محدّث.</p>' +
+      return '<p class="notice">' +
+        (kept
+          ? 'مفيش حاجة هتتغير في إصدار ' + esc2(doc.v) + ' — فيه <b>' + esc2(kept) + '</b> صنف انت عدّلته، وسايبينه زي ما هو.'
+          : 'مفيش فرق بين نسختك وإصدار ' + esc2(doc.v) + '.') +
+        '</p>' +
         '<div class="actions"><button onclick="priceSyncMark()">تمام، نسختي محدّثة</button></div>';
     }
     var h = '<p class="notice">فيه تحديث (إصدار ' + esc2(doc.v) + ' · ' + esc2(fmtAt(doc.updatedAt)) + '):<br><b>' + esc2(summaryText(plan)) + '</b></p>';
@@ -365,6 +364,9 @@
     }));
     h += listBlock('أصناف جديدة', plan.add.map(function (s) {
       return '<div class="row"><div><b>' + esc2(s.name) + '</b><small>' + esc2(s.cat) + ' · ' + esc2(money(s.price)) + ' ج</small></div></div>';
+    }));
+    h += listBlock('أصناف انت عدّلتها — هتفضل زي ما هي', (plan.kept || []).map(function (k) {
+      return '<div class="row"><div><b>' + esc2(k.local.name) + '</b><small>سعرك: ' + esc2(money(k.local.price)) + ' ج · سعر السيرفر: ' + esc2(money(k.server.price)) + ' ج</small></div></div>';
     }));
     h += '<div class="actions" style="margin-top:18px"><button onclick="priceSyncApply()">تطبيق التحديث</button>' +
       '<button class="alt" onclick="priceSyncCancel()">إلغاء</button></div>';
@@ -485,14 +487,8 @@
       var plan = compare(catalog(), doc ? doc.items : []);
       var payload = JSON.stringify({ format: 'enjaz-prices-server', v: 1, catalog: pricesOnlyCatalog(catalog()) });
       var newV = (doc ? doc.v : 0) + 1;
-      var appVc = Number(($('psAppVc') || {}).value || 0) || 0;
-      var appVn = String(($('psAppVn') || {}).value || '').trim();
-      var apkUrl = String(($('psApkUrl') || {}).value || '').trim();
-      var appLine = (appVc > 0 && apkUrl)
-        ? '<br>إصدار التطبيق: <b>' + esc2(appVn || appVc) + '</b> (كود ' + esc2(appVc) + ') — المستخدم هيشوف إشعار تحديث.'
-        : '<br>مفيش إصدار تطبيق جديد هيتبعت.';
       msg(box, '<p class="notice">هتنشر إصدار <b>' + newV + '</b> فيه <b>' + catalog().length + '</b> صنف.<br>' +
-        'مقارنة بالسيرفر: ' + esc2(summaryText(plan)) + appLine + '<br>' +
+        'مقارنة بالسيرفر: ' + esc2(summaryText(plan)) + '<br>' +
         'أي مستخدم هيلاقي التحديث ده في «فحص التحديثات».</p>' +
         '<div class="actions"><button onclick="priceSyncPublishGo(' + newV + ')">نشر إصدار ' + newV + '</button>' +
         '<button class="alt" onclick="document.getElementById(\'psPubMsg\').innerHTML=\'\'">إلغاء</button></div>');
@@ -515,12 +511,6 @@
         payload: { stringValue: payload }
       };
       var mask = '&updateMask.fieldPaths=v&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=payload';
-      var appVc = Number(($('psAppVc') || {}).value || 0) || 0;
-      var appVn = String(($('psAppVn') || {}).value || '').trim();
-      var apkUrl = String(($('psApkUrl') || {}).value || '').trim();
-      if (appVc > 0) { fields.appVc = { integerValue: String(appVc) }; mask += '&updateMask.fieldPaths=appVc'; }
-      if (appVn) { fields.appVn = { stringValue: appVn }; mask += '&updateMask.fieldPaths=appVn'; }
-      if (apkUrl) { fields.apkUrl = { stringValue: apkUrl }; mask += '&updateMask.fieldPaths=apkUrl'; }
       var body = JSON.stringify({ fields: fields });
       var url = docUrl() + mask;
       var r = await http('PATCH', url, body, token);
@@ -530,9 +520,6 @@
       }
       var st = state();
       st.serverV = newV; st.serverAt = at; st.appliedV = newV; st.checkedAt = at;
-      if (appVc > 0) st.appVc = appVc;
-      if (appVn) st.appVn = appVn;
-      if (apkUrl) st.apkUrl = apkUrl;
       saveState(st);
       msg(box, '<p class="notice">تم النشر — إصدار ' + newV + ' فيه ' + catalog().length + ' صنف.</p>');
       toast('تم النشر');
@@ -549,13 +536,6 @@
   }
 
   // ---------- إشعارات جوه التطبيق + تحديث التطبيق نفسه ----------
-
-  function curVc() {
-    try { return (window.Enjaz && typeof Enjaz.appVersionCode === 'function') ? Enjaz.appVersionCode() : 0; } catch (e) { return 0; }
-  }
-  function curVn() {
-    try { return (window.Enjaz && typeof Enjaz.appVersionName === 'function') ? Enjaz.appVersionName() : ''; } catch (e) { return ''; }
-  }
 
   function closeDlg() { var o = document.getElementById('psDialog'); if (o && o.parentNode) o.parentNode.removeChild(o); }
 
@@ -600,37 +580,6 @@
        { label: 'لاحقًا', alt: true, go: closeDlg }]);
   }
 
-  function appUpdateDialog(doc) {
-    dlg('فيه إصدار جديد ' + (doc.appVn || doc.appVc),
-      '<p>النسخة اللي عندك: <b>' + esc2(curVn() || curVc()) + '</b>، والجديد: <b>' + esc2(doc.appVn || doc.appVc) + '</b>.</p>' +
-      '<p>دوس «تنزيل» — بياناتك بتفضل زي ما هي.</p>',
-      [{ label: 'تنزيل', go: function () { closeDlg(); startApkDownload(doc.apkUrl, doc.appVn || ('v' + doc.appVc)); } },
-       { label: 'لاحقًا', alt: true, go: closeDlg }]);
-  }
-
-  window.__apkDone = function (id, path) {
-    dlg('التحديث اتحمّل',
-      '<p>دوس «تثبيت» وهيفتح مثبّت أندرويد. بعد التثبيت بياناتك وأسعارك هتفضل زي ما هي.</p>',
-      [{ label: 'تثبيت', go: function () { closeDlg(); try { Enjaz.installApk('i1', path); } catch (e) { toast('تعذر فتح المثبّت'); } } },
-       { label: 'لاحقًا', alt: true, go: closeDlg }]);
-  };
-  window.__apkFail = function (id, m) {
-    dlg('التحميل ماكملش', '<p>' + esc2(m === 'http_403' ? 'اللينك مش متاح للتحميل المباشر. جرّب تاني أو حمّله من المتصفح.' : ('تعذر تحميل التحديث (' + esc2(m) + ').')) + '</p>',
-      [{ label: 'تمام', go: closeDlg }]);
-  };
-  window.__apkNeedPermission = function () {
-    dlg('اسمح بالتثبيت',
-      '<p>فعّل «السماح من هذا المصدر» وجرّب تاني.</p>',
-      [{ label: 'تمام', go: closeDlg }]);
-  };
-
-  function startApkDownload(url, name) {
-    if (!window.Enjaz || typeof Enjaz.downloadApk !== 'function') { toast('التحميل جوه التطبيق مش متاح في النسخة دي'); return; }
-    dlg('بينزّل التحديث', '<p id="psDlMsg">بيبدأ التحميل…</p>', [{ label: 'إلغاء', alt: true, go: closeDlg }]);
-    try { Enjaz.downloadApk('d1', url); }
-    catch (e) { msg('psDlMsg', '<p class="notice">تعذر بدء التحميل.</p>'); }
-  }
-
   // ---------- جرس التنبيهات في الهيدر ----------
 
   function arNum(n) {
@@ -641,7 +590,6 @@
     var st = state();
     var out = [];
     if (st.serverV && st.serverV > (st.appliedV || 0)) out.push({ kind: 'prices', v: st.serverV });
-    if (st.appVc && st.appVc > curVc() && st.apkUrl) out.push({ kind: 'app', vc: st.appVc, vn: st.appVn, url: st.apkUrl });
     return out;
   }
 
@@ -674,7 +622,7 @@
     b.setAttribute('aria-label', 'التنبيهات');
     b.hidden = true;
     b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span id="psBellCount">٠</span>';
-    b.onclick = function () { window.priceSyncBell(); };
+    b.onclick = function () { openScreen(); setTimeout(function () { try { window.priceSyncCheck(); } catch (e) { } }, 200); };
     head.appendChild(b);
     placeBell();
     try {
@@ -705,7 +653,7 @@
   window.priceSyncBell = function () {
     var items = pendingItems();
     if (!items.length) {
-      dlg('مفيش جديد', '<p>مفيش تحديث أسعار ولا إصدار جديد دلوقتي.</p>', [{ label: 'تمام', go: closeDlg }]);
+      dlg('مفيش جديد', '<p>مفيش تحديث أسعار دلوقتي.</p>', [{ label: 'تمام', go: closeDlg }]);
       return;
     }
     var html = items.map(function (it) {
@@ -714,21 +662,12 @@
           '<small>أسعار وأسماء الأصناف بس</small></div>' +
           '<button onclick="priceSyncFromBell()">تحديث</button></div>';
       }
-      return '<div class="row" style="align-items:flex-start"><div><b>إصدار جديد ' + esc2(it.vn || arNum(it.vc)) + '</b>' +
-        '<small>تحميل وتثبيت اختياري</small></div>' +
-        '<button onclick="priceSyncAppFromBell()">تنزيل</button></div>';
+      return '';
     }).join('');
     dlg('التنبيهات', html, [{ label: 'إغلاق', alt: true, go: closeDlg }]);
   };
 
   window.priceSyncFromBell = function () { closeDlg(); openScreen(); window.priceSyncCheck(); };
-  window.priceSyncAppFromBell = function () {
-    var st = state();
-    closeDlg();
-    if (st.apkUrl) startApkDownload(st.apkUrl, st.appVn || ('v' + st.appVc));
-    else toast('مفيش لينك تحديث');
-  };
-
   var startupDone = false;
   async function startupCheck() {
     if (startupDone || !configured()) return;
@@ -738,13 +677,8 @@
       if (!doc) return;
       var st = state();
       st.serverV = doc.v; st.serverAt = doc.updatedAt; st.checkedAt = new Date().toISOString();
-      if (doc.appVc) st.appVc = doc.appVc;
-      if (doc.appVn) st.appVn = doc.appVn;
-      if (doc.apkUrl) st.apkUrl = doc.apkUrl;
       saveState(st);
-      var needApp = doc.appVc && doc.appVc > curVc() && doc.apkUrl;
       updateBell();
-      if (needApp) { appUpdateDialog(doc); return; }
       if (doc.v > (st.appliedV || 0)) pricesDialog(doc);
     } catch (e) { updateBell(); }
   }
